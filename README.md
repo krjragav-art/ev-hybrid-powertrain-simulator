@@ -28,6 +28,29 @@ A physics-based longitudinal vehicle dynamics, regenerative braking, battery the
    - **WLTP Class 3 Representative** (1800 s, up to 131 km/h)
    - **Mixed Urban + Highway + ±5% Grade** (900 s)
 
+## Benchmark Results & Telemetry Plots
+
+### WLTP Class 3 Fleet Comparison
+| Vehicle Platform | Powertrain | Consumption (Wh/km) | Est. Usable Range (km) | Regen Recovered (kWh) | Peak Pack Temp (°C) | Fuel (L/100 km) | CO₂ (g/km) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Compact EV SUV (1-Speed) | BEV | 171.78 | 200.4 | 0.110 | 29.49 | — | — |
+| Performance EV Sedan (2-Speed) | BEV | 157.64 | 404.4 | 0.186 | 28.38 | — | — |
+| Parallel HEV Crossover (1.5L + E-Motor) | HEV | -1.06 *(charge-sustaining)* | — | 0.551 | 29.05 | 4.57 | 105.48 |
+
+**IDC Regenerative Braking Impact (Compact EV SUV):** `159.55 Wh/km` (`215.8 km` range) with regen vs. `181.33 Wh/km` (`189.8 km` range) without regen — **12.01% energy saved (+13.7% range gain)**.
+
+### Compact EV SUV (1-Speed) — WLTP Class 3
+![Compact EV SUV WLTP Class 3 Telemetry](outputs/compact_ev_suv_1-speed__wltp_class3.png)
+
+### Performance EV Sedan (2-Speed) — WLTP Class 3
+![Performance EV Sedan 2-Speed WLTP Class 3 Telemetry](outputs/performance_ev_sedan_2-speed__wltp_class3.png)
+
+### Parallel HEV Crossover (1.5L + E-Motor) — WLTP Class 3
+![Parallel HEV Crossover WLTP Class 3 Telemetry](outputs/parallel_hev_crossover_1.5l_+_e-motor__wltp_class3.png)
+
+### Compact EV SUV — Indian Driving Cycle (IDC)
+![Compact EV SUV IDC Telemetry](outputs/compact_ev_suv_1-speed__idc.png)
+
 ## Quick Start
 
 ```powershell
