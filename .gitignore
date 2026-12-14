@@ -15,6 +15,9 @@ dist/
 outputs/*.csv
 outputs/*.json
 
+# Keep technical paper prose private locally to avoid public-index self-plagiarism hits
+paper/
+
 # IDE / OS files
 .vscode/
 .idea/

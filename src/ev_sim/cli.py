@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import json
 from pathlib import Path
 
@@ -43,6 +44,18 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=28.0,
         help="Ambient & initial pack temperature in deg C.",
+    )
+    parser.add_argument(
+        "--shift-strategy",
+        choices=["speed_based", "efficiency_optimal"],
+        default="speed_based",
+        help="Multi-speed BEV gear shift controller.",
+    )
+    parser.add_argument(
+        "--ems-mode",
+        choices=["rule_based", "ecms", "thermal_ecms"],
+        default="rule_based",
+        help="Parallel HEV Energy Management Strategy.",
     )
     parser.add_argument(
         "--compare-regen",
@@ -101,7 +114,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n[Saved Comparison CSV] {comp_csv}")
         return 0
 
-    vehicle = get_preset_vehicle(args.vehicle)
+    vehicle = replace(
+        get_preset_vehicle(args.vehicle),
+        shift_strategy=args.shift_strategy,
+        ems_mode=args.ems_mode,
+    )
 
     if args.compare_regen:
         comp = compare_regen_impact(vehicle, cycle_df, cycle_name, args.ambient_temp)

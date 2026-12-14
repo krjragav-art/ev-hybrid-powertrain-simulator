@@ -74,3 +74,25 @@ def test_parallel_hev_charge_sustaining_and_emissions() -> None:
     assert res.summary["co2_g_per_km"] > 0.0
     # Charge-sustaining EMS should keep end SoC within +/-15% of start
     assert abs(float(res.summary["delta_soc_pct"])) < 15.0
+
+
+def test_efficiency_optimal_shift_beats_fixed_speed_shift() -> None:
+    idc = get_drive_cycle("idc")
+    wltp = get_drive_cycle("wltp_class3")
+    for name, df in (("idc", idc), ("wltp_class3", wltp)):
+        base = run_simulation(replace(PERFORMANCE_EV_2SPD, shift_strategy="speed_based"), df, name)
+        opt = run_simulation(replace(PERFORMANCE_EV_2SPD, shift_strategy="efficiency_optimal"), df, name)
+        assert opt.summary["energy_consumption_wh_per_km"] < base.summary["energy_consumption_wh_per_km"]
+        assert opt.summary["estimated_usable_range_km"] > base.summary["estimated_usable_range_km"]
+
+
+def test_ecms_reduces_hev_fuel_and_thermal_ecms_protects_hot_battery() -> None:
+    wltp = get_drive_cycle("wltp_class3")
+    rb = run_simulation(replace(PARALLEL_HEV_CROSSOVER, ems_mode="rule_based"), wltp, "wltp_class3", 45.0)
+    ecms = run_simulation(replace(PARALLEL_HEV_CROSSOVER, ems_mode="ecms"), wltp, "wltp_class3", 45.0)
+    th_ecms = run_simulation(replace(PARALLEL_HEV_CROSSOVER, ems_mode="thermal_ecms"), wltp, "wltp_class3", 45.0)
+
+    assert ecms.summary["soc_corrected_l_per_100km"] < rb.summary["soc_corrected_l_per_100km"]
+    assert th_ecms.summary["soc_corrected_l_per_100km"] < rb.summary["soc_corrected_l_per_100km"]
+    assert th_ecms.summary["peak_battery_temp_c"] < ecms.summary["peak_battery_temp_c"]
+    assert th_ecms.telemetry["heat_gen_w"].sum() < ecms.telemetry["heat_gen_w"].sum()

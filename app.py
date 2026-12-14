@@ -62,7 +62,21 @@ with st.sidebar:
     )
     ambient_temp_c = st.slider("Ambient Temperature (C)", 0.0, 48.0, 30.0, step=1.0)
 
-    st.header("3. Drive Cycle")
+    st.header("3. Control Optimization")
+    shift_strategy = st.selectbox(
+        "Multi-Speed BEV Shift Strategy",
+        options=["efficiency_optimal", "speed_based"],
+        disabled=(base_veh.powertrain != "BEV" or len(base_veh.transmission.gear_ratios) <= 1),
+        help="efficiency_optimal selects the gear maximizing motor efficiency within speed/torque bounds.",
+    )
+    ems_mode = st.selectbox(
+        "Parallel HEV Energy Management (EMS)",
+        options=["thermal_ecms", "ecms", "rule_based"],
+        disabled=(base_veh.powertrain != "HEV"),
+        help="ECMS minimizes equivalent fuel cost; Thermal-ECMS adds Joule-heat protection above 36 C.",
+    )
+
+    st.header("4. Drive Cycle")
     cycle_key = st.selectbox(
         "Standard Drive Cycle",
         options=list(DRIVE_CYCLE_CATALOG.keys()),
@@ -78,6 +92,8 @@ custom_veh = replace(
     rolling_resistance_coeff=float(crr),
     regen_enabled=regen_enabled,
     max_regen_brake_share=float(regen_share),
+    shift_strategy=shift_strategy,
+    ems_mode=ems_mode,
     motor=replace(base_veh.motor, peak_power_kw=float(motor_kw)),
     battery=replace(
         base_veh.battery,
@@ -111,7 +127,7 @@ col2.metric("Consumption", f"{s['energy_consumption_wh_per_km']} Wh/km", delta=f
 if custom_veh.powertrain == "BEV":
     col3.metric("Est. Range", f"{s['estimated_usable_range_km']} km", delta=f"+{range_gain_pct}% w/ regen" if regen_enabled else None)
 else:
-    col3.metric("Fuel Economy", f"{s['fuel_economy_km_per_l']} km/L", delta=f"{s['co2_g_per_km']} g CO2/km")
+    col3.metric("SoC-Corr. Fuel", f"{s['soc_corrected_l_per_100km']} L/100km", delta=f"{s['soc_corrected_co2_g_per_km']} g CO2/km")
 col4.metric("Regen Recovered", f"{s['regen_recovered_kwh']} kWh", delta=f"{s['regen_recovery_pct_of_braking']}% of braking")
 col5.metric("Peak Pack Temp", f"{s['peak_battery_temp_c']} C", delta=f"+{s['temp_rise_c']} C rise")
 

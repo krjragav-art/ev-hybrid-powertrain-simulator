@@ -94,3 +94,55 @@ def motor_efficiency(
 
     eta = motor.peak_efficiency - speed_penalty - load_penalty - low_load_drop
     return max(0.55, min(motor.peak_efficiency, eta))
+
+
+def select_optimal_gear(
+    vehicle: VehicleSpec,
+    speed_mps: float,
+    wheel_power_w: float,
+    prev_gear: int = 1,
+    shift_hysteresis: float = 0.008,
+) -> tuple[int, float]:
+    """Select gear maximizing motor efficiency within speed and torque limits."""
+    ratios = vehicle.transmission.gear_ratios
+    if len(ratios) == 1:
+        return 1, ratios[0] * vehicle.transmission.final_drive_ratio
+
+    omega_wheel = speed_mps / vehicle.wheel_radius_m
+    if omega_wheel <= 0.5 or abs(wheel_power_w) < 50.0:
+        return vehicle.transmission.select_gear(speed_mps * 3.6)
+
+    p_shaft_w = (
+        wheel_power_w / vehicle.transmission.efficiency
+        if wheel_power_w >= 0.0
+        else wheel_power_w * vehicle.transmission.efficiency
+    )
+
+    best_score = -1.0
+    best_gear = prev_gear
+    best_ratio = ratios[prev_gear - 1] * vehicle.transmission.final_drive_ratio
+
+    for idx, gr in enumerate(ratios):
+        gear_num = idx + 1
+        total_ratio = gr * vehicle.transmission.final_drive_ratio
+        omega_m = omega_wheel * total_ratio
+        rpm_m = omega_m * (60.0 / (2.0 * math.pi))
+        if rpm_m > vehicle.motor.max_speed_rpm * 0.98:
+            continue
+        t_req = abs(p_shaft_w) / max(omega_m, 1e-3)
+        t_limit = motor_max_torque_nm(vehicle.motor, rpm_m)
+        if wheel_power_w < 0.0:
+            t_limit *= vehicle.motor.regen_torque_fraction
+        if t_req > t_limit:
+            continue
+
+        eta = motor_efficiency(vehicle.motor, t_req, rpm_m)
+        score = eta if gear_num == prev_gear else eta - shift_hysteresis
+        if score > best_score:
+            best_score = score
+            best_gear = gear_num
+            best_ratio = total_ratio
+
+    if best_score < 0.0:
+        return vehicle.transmission.select_gear(speed_mps * 3.6)
+    return best_gear, best_ratio

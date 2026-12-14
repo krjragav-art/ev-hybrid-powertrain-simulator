@@ -8,6 +8,8 @@ from typing import Literal
 
 PowertrainType = Literal["BEV", "HEV"]
 CoolingMode = Literal["passive_air", "active_liquid"]
+ShiftStrategy = Literal["speed_based", "efficiency_optimal"]
+EmsStrategy = Literal["rule_based", "ecms", "thermal_ecms"]
 
 
 @dataclass(frozen=True)
@@ -104,6 +106,8 @@ class VehicleSpec:
     regen_enabled: bool = True
     max_regen_brake_share: float = 0.70
     air_density_kg_m3: float = 1.225
+    shift_strategy: ShiftStrategy = "speed_based"
+    ems_mode: EmsStrategy = "rule_based"
     description: str = field(default="")
 
 

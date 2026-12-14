@@ -17,8 +17,9 @@ from .dynamics import (
     compute_road_load,
     motor_efficiency,
     motor_max_torque_nm,
+    select_optimal_gear,
 )
-from .engine import evaluate_engine
+from .ems import select_hev_power_split
 from .vehicles import VehicleSpec
 
 
@@ -57,6 +58,7 @@ def run_simulation(
 
     records: list[dict[str, float | int]] = []
     torque_clip_events = 0
+    prev_gear = 1
 
     for i in range(len(time_s)):
         dt = float(dt_arr[i])
@@ -65,14 +67,21 @@ def run_simulation(
         a_mps2 = float(accel_mps2[i])
         grade = float(grade_pct[i])
 
-        gear, total_ratio = vehicle.transmission.select_gear(v_kmh)
-        omega_wheel = v_mps / vehicle.wheel_radius_m
-        omega_motor = omega_wheel * total_ratio
-        motor_rpm = omega_motor * (60.0 / (2.0 * math.pi))
-
         forces = compute_road_load(vehicle, v_mps, a_mps2, grade)
         p_wheel_w = forces.total_tractive_n * v_mps
         t_wheel_nm = forces.total_tractive_n * vehicle.wheel_radius_m
+
+        if vehicle.powertrain == "BEV" and vehicle.shift_strategy == "efficiency_optimal":
+            gear, total_ratio = select_optimal_gear(
+                vehicle, v_mps, p_wheel_w, prev_gear=prev_gear
+            )
+        else:
+            gear, total_ratio = vehicle.transmission.select_gear(v_kmh)
+        prev_gear = gear
+
+        omega_wheel = v_mps / vehicle.wheel_radius_m
+        omega_motor = omega_wheel * total_ratio
+        motor_rpm = omega_motor * (60.0 / (2.0 * math.pi))
 
         motor_torque_nm = 0.0
         eta_m = 0.70
@@ -103,53 +112,23 @@ def run_simulation(
                         eta_m * vehicle.motor.inverter_efficiency
                     )
             else:
-                # Parallel HEV rule-based charge-sustaining EMS
-                eng = vehicle.engine
-                p_req_kw = p_shaft_req_w / 1000.0
-                if p_req_kw > 0.05:
-                    has_charge = batt_state.soc > (vehicle.battery.min_soc + 0.05)
-                    ev_launch = v_kmh < eng.ev_launch_speed_kmh and p_req_kw < eng.assist_power_threshold_kw
-                    ev_bleed = batt_state.soc > (eng.target_soc + 0.04) and p_req_kw < eng.assist_power_threshold_kw
-                    if has_charge and (ev_launch or ev_bleed):
-                        p_motor_kw = p_req_kw
-                        p_eng_kw = 0.0
-                    else:
-                        soc_bias_kw = 25.0 * (eng.target_soc - batt_state.soc)
-                        if batt_state.soc >= eng.target_soc + 0.02:
-                            desired_eng_kw = max(0.0, min(eng.max_power_kw, p_req_kw + soc_bias_kw))
-                        else:
-                            desired_eng_kw = max(
-                                0.18 * eng.max_power_kw,
-                                min(eng.max_power_kw, p_req_kw + soc_bias_kw),
-                            )
-                        p_eng_kw = desired_eng_kw
-                        p_motor_kw = p_req_kw - p_eng_kw
-
-                    eng_out = evaluate_engine(eng, p_eng_kw)
-                    p_engine_w = eng_out.power_kw * 1000.0
-                    fuel_g_s = eng_out.fuel_rate_g_per_s
-                    co2_g_s = eng_out.co2_rate_g_per_s
-                    bsfc_g_kwh = eng_out.bsfc_g_per_kwh
-
-                    if omega_motor > 1e-3 and abs(p_motor_kw) > 1e-3:
-                        t_m_req = (p_motor_kw * 1000.0) / omega_motor
-                        t_env = motor_max_torque_nm(vehicle.motor, motor_rpm)
-                        motor_torque_nm = max(-t_env, min(t_env, t_m_req))
-                        eta_m = motor_efficiency(vehicle.motor, motor_torque_nm, motor_rpm)
-                        p_m_mech_w = motor_torque_nm * omega_motor
-                        if p_m_mech_w >= 0.0:
-                            p_elec_traction_w = p_m_mech_w / (
-                                eta_m * vehicle.motor.inverter_efficiency
-                            )
-                        else:
-                            # Engine charging battery via motor-generator
-                            p_gen_elec_w = abs(p_m_mech_w) * eta_m * vehicle.motor.inverter_efficiency
-                            p_cap_w = max_regen_charge_power_w(
-                                vehicle.battery, batt_state.soc, batt_state.temperature_c
-                            )
-                            p_gen_elec_w = min(p_gen_elec_w, p_cap_w)
-                            p_elec_traction_w = -p_gen_elec_w
-                            p_regen_elec_w = p_gen_elec_w
+                decision = select_hev_power_split(
+                    vehicle=vehicle,
+                    batt_state=batt_state,
+                    v_kmh=v_kmh,
+                    p_shaft_req_w=p_shaft_req_w,
+                    omega_motor=omega_motor,
+                    motor_rpm=motor_rpm,
+                    ems_mode=vehicle.ems_mode,
+                )
+                p_engine_w = decision.engine_out.power_kw * 1000.0
+                fuel_g_s = decision.engine_out.fuel_rate_g_per_s
+                co2_g_s = decision.engine_out.co2_rate_g_per_s
+                bsfc_g_kwh = decision.engine_out.bsfc_g_per_kwh
+                motor_torque_nm = decision.motor_torque_nm
+                eta_m = decision.motor_efficiency
+                p_elec_traction_w = decision.elec_traction_w
+                p_regen_elec_w = decision.regen_elec_w
         else:
             # Braking / downhill energy recovery
             p_brake_wheel_w = -p_wheel_w
@@ -286,9 +265,22 @@ def _compute_summary(
     start_soc = float(vehicle.battery.initial_soc * 100.0)
     end_soc = float(df["soc_pct"].iloc[-1])
 
+    # SoC-corrected fuel/CO2 (adjusts for residual battery energy delta at ~255 g/kWh equiv.)
+    if vehicle.engine is not None and distance_km > 1e-4:
+        batt_delta_kwh = (start_soc - end_soc) / 100.0 * vehicle.battery.capacity_kwh
+        equiv_fuel_g = fuel_total_g + batt_delta_kwh * 255.0
+        equiv_fuel_l = max(0.0, equiv_fuel_g / vehicle.engine.fuel_density_g_per_l)
+        soc_corr_l_per_100km = 100.0 * equiv_fuel_l / distance_km
+        soc_corr_co2_g_per_km = (equiv_fuel_l * vehicle.engine.co2_g_per_l_fuel) / distance_km
+    else:
+        soc_corr_l_per_100km = 0.0
+        soc_corr_co2_g_per_km = 0.0
+
     return {
         "vehicle_name": vehicle.name,
         "powertrain": vehicle.powertrain,
+        "shift_strategy": vehicle.shift_strategy,
+        "ems_mode": vehicle.ems_mode,
         "cycle_name": cycle_name,
         "distance_km": round(distance_km, 3),
         "duration_s": round(duration_s, 1),
@@ -314,6 +306,8 @@ def _compute_summary(
         "fuel_consumption_l_per_100km": round(l_per_100km, 2),
         "fuel_economy_km_per_l": round(km_per_l, 2),
         "co2_g_per_km": round(co2_g_per_km, 2),
+        "soc_corrected_l_per_100km": round(soc_corr_l_per_100km, 2),
+        "soc_corrected_co2_g_per_km": round(soc_corr_co2_g_per_km, 2),
         "torque_clip_events": int(torque_clip_events),
     }
 

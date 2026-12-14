@@ -35,11 +35,12 @@ def evaluate_engine(
     p_kw = min(requested_power_kw, spec.max_power_kw)
     load_frac = p_kw / spec.max_power_kw
 
-    # BSFC is lowest around 50-75% load; higher at very light or full-throttle load
+    # Willans-line friction/pumping overhead + load-dependent BSFC curve
     penalty = 115.0 * ((load_frac - 0.62) ** 2) + 45.0 * max(0.0, 0.25 - load_frac)
-    bsfc = spec.min_bsfc_g_per_kwh + penalty
+    bsfc_indicated = spec.min_bsfc_g_per_kwh + penalty
 
-    fuel_g_per_s = (bsfc * p_kw) / 3600.0
+    fuel_g_per_s = spec.idle_fuel_g_per_s + (bsfc_indicated * p_kw) / 3600.0
+    bsfc = (fuel_g_per_s * 3600.0) / p_kw
     fuel_l_per_s = fuel_g_per_s / spec.fuel_density_g_per_l
     co2_g_per_s = fuel_l_per_s * spec.co2_g_per_l_fuel
 
