@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ev-hybrid-powertrain-simulator"
-version = "0.1.0"
-description = "Physics-based BEV & Parallel HEV longitudinal dynamics, regenerative braking, and battery thermal simulator."
+version = "2.0.0"
+description = "Physics-based BEV & Parallel HEV electro-thermal simulator with Thermal-Aware ECMS and efficiency-optimal shifting."
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.26",

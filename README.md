@@ -1,6 +1,8 @@
-# EV & Hybrid Powertrain Drive-Cycle & Thermal Simulator
+# EV & Hybrid Powertrain Drive-Cycle & Thermal Simulator (`v2.0.0`)
 
-A physics-based longitudinal vehicle dynamics, regenerative braking, battery thermal, and Parallel HEV Energy Management Strategy (EMS) simulator built in Python.
+A physics-based longitudinal vehicle dynamics, regenerative braking, battery thermal, and optimal Parallel HEV Energy Management Strategy (EMS) simulator built in Python.
+
+> **Version Upgrade (`v1.0.0` $\rightarrow$ `v2.0.0`):** Upgraded from fixed rule-based thresholds (`v1.0.0` baseline) to **Efficiency-Optimal 2-Speed BEV Shifting** (`-4.59%` IDC energy) and **Thermal-Aware Adaptive ECMS** (`-15.44%` IDC fuel/$\text{CO}_2$, `-55.8%` battery Joule heat at `45 °C`). See [`CHANGELOG.md`](CHANGELOG.md) for the full release comparison.
 
 ## Key Engineering Capabilities
 
